@@ -25,10 +25,10 @@ export const LANGFLOW_RUN_PATH = '/api/v1/run';
  * mechanism lets us override that node's URL at run time with the actual
  * issue the user entered.
  */
-const API_REQUEST_NODE_ID = 'APIRequest-SSM1A';
+const API_REQUEST_NODE_ID = 'APIRequest-JDMCt';
 
 /** Base Jira REST URL for the workflow's Jira instance. */
-const JIRA_BASE_URL = 'https://sriman7.atlassian.net/rest/api/3/issue';
+const JIRA_BASE_URL = 'https://srimannaidu7849.atlassian.net/rest/api/3/issue';
 
 function sessionIdFor(issueKey: string): string {
   return `${issueKey}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;

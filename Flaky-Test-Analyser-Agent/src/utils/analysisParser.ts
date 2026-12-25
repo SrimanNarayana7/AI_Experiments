@@ -321,11 +321,14 @@ function parseSummary(lines: string[]): Summary {
   const upper = text.toUpperCase();
   const counts: Summary = {};
 
-  // "2 flaky tests", "1 test is flaky", "2 tests are consistent failures"
-  const flakyMatch = upper.match(/(\d+)\s*(?:(?:TEST\s*S?)\s+)?(?:(?:IS|ARE)\s+)?FLAKY/);
-  const consistentMatch = upper.match(
-    /(\d+)\s*(?:(?:TEST\s*S?)\s+)?(?:(?:IS|ARE)\s+)?(?:FAILURES?\s+)?CONSISTENT/,
-  );
+  // "2 flaky tests", "1 test is flaky", "Flaky: 2"
+  const flakyMatch =
+    upper.match(/(\d+)\s*(?:(?:TEST\s*S?)\s+)?(?:(?:IS|ARE)\s+)?FLAKY(?![_\s-]?(?:CAUSE|HYPOTHESIS))/) ??
+    upper.match(/FLAKY(?:\s+TESTS?)?\s*[:=]\s*(\d+)/);
+  // "2 consistent failures", "Consistent failures: 2"
+  const consistentMatch =
+    upper.match(/(\d+)\s*(?:(?:TEST\s*S?)\s+)?(?:(?:IS|ARE)\s+)?(?:FAILURES?\s+)?CONSISTENT/) ??
+    upper.match(/CONSISTENT(?:\s+FAILURES?)?\s*[:=]\s*(\d+)/);
   const build1Match = upper.match(/BUILD\s*1[^\d]*(\d+)/);
   const build2Match = upper.match(/BUILD\s*2[^\d]*(\d+)/);
 
@@ -350,6 +353,8 @@ function parseSummary(lines: string[]): Summary {
     counts.health = 'Unstable';
   } else if (/\bATTENTION\b/.test(upper)) {
     counts.health = 'Attention Required';
+  } else if (/\bINDETERMINATE\b/.test(upper) || /\bNOT ASSESSED\b/.test(upper)) {
+    counts.health = 'Indeterminate';
   }
 
   if (text.length > 0) {

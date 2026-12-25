@@ -33,11 +33,10 @@ export default function SettingsModal({ provider, model, onSave, onClose }) {
     setLoadingModels(true)
     try {
       const data = await fetchModels('OLLAMA')
-      setOllamaModels(data.models.map((m) => m.name))
+      const names = data.models.map((m) => m.name)
+      setOllamaModels(names)
       setOllamaAvailable(data.available)
-      if (data.models.length === 0 && selectedModel) {
-        setSelectedModel('')
-      }
+      setSelectedModel((prev) => (prev && names.includes(prev) ? prev : names[0] || ''))
     } catch {
       setOllamaModels([])
       setOllamaAvailable(false)

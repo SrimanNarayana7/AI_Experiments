@@ -33,7 +33,7 @@ export interface LangflowConfig {
 
 const config: LangflowConfig = {
   baseUrl: readEnv('VITE_LANGFLOW_BASE_URL') ?? 'http://localhost:7860',
-  flowId: readEnv('VITE_LANGFLOW_FLOW_ID') ?? '8886e711-61a0-43f3-b70f-ddb7efab335e',
+  flowId: readEnv('VITE_LANGFLOW_FLOW_ID') ?? '87edde15-1258-46ec-bed5-f3f66c9d3a33',
   apiKey: readEnv('VITE_LANGFLOW_API_KEY'),
   proxyUrl: readEnv('VITE_LANGFLOW_PROXY_URL'),
   timeoutMs: 120_000,

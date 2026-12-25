@@ -95,7 +95,10 @@ export function useFlakyTestAnalysis(): UseFlakyTestAnalysis {
 
     try {
       await progress('preparing');
-      const payload = await analyzeFlakyTests(build1.content, build2.content);
+      const payload = await analyzeFlakyTests(
+        { fileName: build1.file.name, content: build1.content },
+        { fileName: build2.file.name, content: build2.content },
+      );
       await progress('sending');
       const normalized = normalizeLangflowResponse(payload);
       await progress('generating');

@@ -154,61 +154,65 @@ function parseRootCause(analysisSection: Section | undefined): {
 } {
   const content = analysisSection?.content ?? '';
   const facts: string[] = [];
-  let hypothesis = '';
+  const hypothesisParts: string[] = [];
+  const unknowns: string[] = [];
   const evidence: string[] = [];
 
-  let inFacts = false;
-  let inHypothesis = false;
-  let inEvidence = false;
+  let mode: 'none' | 'facts' | 'hypothesis' | 'unknowns' | 'evidence' = 'none';
+
+  const addItem = (value: string) => {
+    const item = stripMarkdown(value);
+    if (!item) {
+      return;
+    }
+    if (mode === 'facts') {
+      facts.push(item);
+    } else if (mode === 'hypothesis') {
+      hypothesisParts.push(item);
+    } else if (mode === 'unknowns') {
+      unknowns.push(item);
+    } else if (mode === 'evidence') {
+      evidence.push(item);
+    }
+  };
 
   for (const line of content.split(/\r?\n/)) {
     const trimmed = line.trim();
-    if (/^(\*\*)?confirmed facts/i.test(trimmed) && /:/.test(trimmed)) {
-      inFacts = true;
-      inHypothesis = false;
-      inEvidence = false;
+    if (!trimmed) {
       continue;
     }
-    if (/^(\*\*)?hypothesis/i.test(trimmed) && /:/.test(trimmed)) {
-      inFacts = false;
-      inHypothesis = true;
-      inEvidence = false;
+
+    const labelMatch = trimmed.match(/^\*\*(.+?):\*\*\s*(.*)$/);
+    if (labelMatch) {
+      const label = labelMatch[1];
+      const rest = labelMatch[2].trim();
+      if (/^confirmed facts/i.test(label)) {
+        mode = 'facts';
+        if (rest) addItem(rest);
+      } else if (/^hypothes/i.test(label)) {
+        mode = 'hypothesis';
+        if (rest) addItem(rest);
+      } else if (/^(not determinable|cannot be determined|unknown|not established|explicitly not)/i.test(label)) {
+        mode = 'unknowns';
+        if (rest) addItem(rest);
+      } else if (/^(additional evidence|what would be required|evidence (?:required|needed)|to confirm)/i.test(label)) {
+        mode = 'evidence';
+        if (rest) addItem(rest);
+      }
       continue;
     }
-    if (/^(\*\*)?(what would be required|evidence required|to confirm)/i.test(trimmed) && /:/.test(trimmed)) {
-      inFacts = false;
-      inHypothesis = false;
-      inEvidence = true;
-      continue;
-    }
-    const isBullet = trimmed.startsWith('- ') || trimmed.startsWith('* ');
-    if (!isBullet) {
-      continue;
-    }
-    const item = stripMarkdown(trimmed.replace(/^[-*]\s+/, ''));
-    if (item.length === 0) {
-      continue;
-    }
-    if (inFacts) {
-      facts.push(item);
-    } else if (inEvidence) {
-      evidence.push(item);
-    } else if (inHypothesis && !hypothesis) {
-      hypothesis = item;
+
+    const isList = /^([-*]|\d+\.)\s+/.test(trimmed);
+    if (mode !== 'none' && isList) {
+      addItem(trimmed.replace(/^([-*]|\d+\.)\s+/, ''));
     }
   }
 
-  // Hypothesis may also be a bold paragraph: "**Hypothesis (not confirmed):** <text>".
-  hypothesis =
-    findBoldParagraph(content, ['Hypothesis']) ??
-    hypothesis ??
-    'No explicit hypothesis provided in the triage report.';
-
   return {
     confirmed_facts: facts.length > 0 ? facts : ['Not explicitly stated in the issue.'],
-    hypothesis,
-    unknowns: [],
-    evidence_required: evidence.length > 0 ? evidence : [],
+    hypothesis: hypothesisParts.length > 0 ? hypothesisParts.join(' ') : 'No explicit hypothesis provided in the triage report.',
+    unknowns,
+    evidence_required: evidence,
   };
 }
 
@@ -224,6 +228,38 @@ function parseJustification(content: string): string {
     })
     .join(' ');
   return text || content.trim() || 'No justification provided in the triage report.';
+}
+
+/**
+ * Extracts the severity/priority reasoning. Supports a labelled
+ * "**Rationale:**" / "**Reasoning:**" line or a plain leading paragraph.
+ */
+function parseReason(content: string): string | undefined {
+  const labelled = findBoldParagraph(content, ['Rationale', 'Reasoning', 'Reason']);
+  if (labelled) {
+    return labelled;
+  }
+
+  const lines = content.split(/\r?\n/);
+  const paragraph: string[] = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      if (paragraph.length > 0) {
+        break;
+      }
+      continue;
+    }
+    if (trimmed.startsWith('**') || trimmed.startsWith('#')) {
+      if (paragraph.length > 0) {
+        break;
+      }
+      continue;
+    }
+    paragraph.push(trimmed);
+  }
+  const text = stripMarkdown(paragraph.join(' '));
+  return text.length > 0 ? text : undefined;
 }
 
 /**
@@ -261,20 +297,22 @@ export function parseMarkdownReport(text: string): BugTriageResult {
   // Title formats observed from the workflow:
   //  A) "# Triage: KAN-13 — summary"   (key, then dash, then summary)
   //  B) "# Triage Analysis — KAN-14"    (dash before key)
+  //  C) "# QA Triage — KAN-1 · summary" (QA prefix, key, dot, summary)
+  //  D) "# Bug Triage — KAN-1: summary" (Bug prefix, key, colon, summary)
   // Built via new RegExp to avoid literal non-ASCII being mangled by the
   // module transform.
   const dash = '(?:\u2014|\u2013|--|-)';
+  const separator = `(?:${dash}|\u00b7|\u2022|:)`;
   const titlePattern = new RegExp(
-    '^#\\s+Triage(?:\\s*:|\\s+Analysis)?\\s*' +
-      `(?:${dash}\\s*)?` +
+    '^#\\s+(?:(?:Bug|QA)\\s+)?Triage(?:\\s*:|\\s+Analysis)?\\s*' +
+      `(?:${separator}\\s*)?` +
       '([A-Z0-9_-]+)' +
-      `(?:\\s*${dash}\\s*(.*))?`,
-    'i',
+      `(?:\\s*${separator}\\s*(.*))?`,
+    'im',
   );
   const titleMatch = text.match(titlePattern);
   const issueKey =
     titleMatch?.[1]?.toUpperCase() ?? findSection(sections, ['TRIAGE'])?.heading.match(/([A-Z0-9_-]+)/)?.[1] ?? 'UNKNOWN';
-
   const severitySection = findSection(sections, ['SEVERITY']);
   const prioritySection = findSection(sections, ['PRIORITY']);
   const impactSection = findSection(sections, ['IMPACT']);
@@ -288,10 +326,13 @@ export function parseMarkdownReport(text: string): BugTriageResult {
     ? findBulletItems(impactSection.content).map(stripMarkdown)
     : [];
 
-  // Summary: from the title line (KAN-13 format) or a bold "Summary:" line
-  // (KAN-14 format).
+  // Summary: from the title line (KAN-13 format), a dot-separated title
+  // (KAN-1 QA format), or a bold "Summary:" line.
+  const summaryFromTitle = titleMatch?.[2]
+    ? stripMarkdown(titleMatch[2]).replace(/^["'\s]+|["'\s]+$/g, '')
+    : '';
   const summary =
-    (titleMatch?.[2] ? stripMarkdown(titleMatch[2]) : '') ||
+    summaryFromTitle ||
     findBoldParagraph(text, ['Summary']) ||
     '';
 
@@ -303,12 +344,12 @@ export function parseMarkdownReport(text: string): BugTriageResult {
     severity: {
       value: severity,
       confidence: parseConfidence(severitySection?.content ?? ''),
-      reason: findBoldParagraph(severitySection?.content ?? '', ['Rationale']) ?? 'No rationale provided.',
+      reason: parseReason(severitySection?.content ?? '') ?? 'No rationale provided.',
     },
     priority: {
       value: priority,
       confidence: parseConfidence(prioritySection?.content ?? ''),
-      reason: findBoldParagraph(prioritySection?.content ?? '', ['Rationale']) ?? 'No rationale provided.',
+      reason: parseReason(prioritySection?.content ?? '') ?? 'No rationale provided.',
     },
     impact_areas: impactAreas,
     root_cause_analysis: rootCause,

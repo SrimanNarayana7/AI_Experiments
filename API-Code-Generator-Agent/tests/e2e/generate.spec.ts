@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test('generates a Playwright test project from a spec URL', async ({ page }) => {
-  await page.goto('http://localhost:5173/generate');
+  await page.goto('http://localhost:5175/generate');
 
   await page.getByRole('combobox').selectOption('playwright');
   await page.getByPlaceholder('https://example.com/openapi.json').fill(

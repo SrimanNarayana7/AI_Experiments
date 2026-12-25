@@ -27,7 +27,7 @@ export interface AppConfig {
 
 export const config: AppConfig = {
   port: readNumber('PORT', 4000),
-  frontendUrl: readEnv('FRONTEND_URL', 'http://localhost:5173'),
+  frontendUrl: readEnv('FRONTEND_URL', 'http://localhost:5175'),
   storagePath: readEnv('STORAGE_PATH', '../storage'),
   maxUploadSize: readNumber('MAX_UPLOAD_SIZE', 5 * 1024 * 1024),
   langflow: {

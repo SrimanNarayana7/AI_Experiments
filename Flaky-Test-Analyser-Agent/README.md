@@ -1,55 +1,77 @@
 # Flaky Test Analyzer
 
-Enterprise React + Vite + TypeScript frontend for the existing **FlakyTest_AI_Agent**
-Langflow workflow. A QA/test engineer uploads two Playwright `result.json` files
-(Build 1 baseline, Build 2 comparison), the app sends both to Langflow, and the
-agent's flakiness analysis is rendered as a professional test-reliability dashboard.
+React + Vite + TypeScript frontend for the **Flaky Test Analyzer** Langflow workflow.
+A QA or test engineer uploads two Playwright `result.json` files (Build 1 baseline and
+Build 2 comparison), the app sends both to Langflow, and the agent's reliability
+analysis is rendered as an enterprise test-reliability dashboard.
 
 ```
-React UI  →  Langflow API  →  FlakyTest_AI_Agent  →  AI response  →  React dashboard
+React UI -> Langflow v2 API -> Flaky Test Analyzer workflow -> AI response -> React dashboard
 ```
 
-The Langflow workflow (in `FlakyTest_AI_Agent.json`) remains the source of truth
-for all AI/flakiness analysis. This frontend is only an orchestration and
-presentation layer — it never duplicates the flakiness logic.
+All flakiness logic stays in Langflow. This app only handles upload, validation, API
+communication, response normalization, and presentation.
+
+## Features
+
+- Drag-and-drop or browse upload for Build 1 and Build 2 `result.json` files
+- Client-side validation: `.json` extension, JSON parse, 10 MB size limit
+- Staged analysis progress (preparing, sending, generating) without fake percentages
+- Langflow v2 integration: `/api/v2/files` upload + `/api/v2/workflows` run
+- Tolerant response parser for the agent's markdown report
+- Summary cards, suite health, flaky-test and consistent-failure tables
+- Rerun and engineering recommendations
+- Collapsible raw AI response with copy button
+- Expandable build details with opt-in JSON viewer
+- User-safe error handling for network, timeout, HTTP, and workflow failures
+- Accessible, responsive enterprise UI
 
 ## Architecture
+
+See [docs/architecture.md](docs/architecture.md) for the full design.
 
 ```
 src/
   components/
-    layout/        Header
-    upload/        BuildUploadCard, BuildComparison
-    analysis/      AnalysisDashboard, SummaryCards, SuiteHealth,
-                   FlakyTestsTable, ConsistentFailuresTable,
-                   Recommendations, AIAnalysis, BuildDetails
-    common/        Button, StatusBadge, LoadingState, ErrorState, EmptyState
-  pages/           FlakyTestAnalyzerPage
-  services/        langflow/ (client, errors, normalize)
-  hooks/           useFlakyTestAnalysis
-  types/           flakyTest
-  utils/           analysisParser, fileValidation, langflow
-  config/          env
+    analysis/    Dashboard panels and tables
+    common/      Button, StatusBadge, LoadingState, ErrorState, EmptyState
+    layout/      Header
+    upload/      BuildUploadCard, BuildComparison
+  config/        Runtime env configuration
+  hooks/         useFlakyTestAnalysis (UI state machine)
+  pages/         FlakyTestAnalyzerPage
+  services/
+    langflow/    client, errors, normalize, response helpers
+  test/          Vitest setup
+  types/         Shared TypeScript models
+  utils/         analysisParser, fileValidation
+  App.tsx
+  main.tsx
+docs/
+  architecture.md
+  langflow-api.md
+  implementation-brief.md
+  langflow/
+    FlakyTest_AI_Agent.json
 ```
 
 Data flow:
 
-1. **Upload** — two Playwright `result.json` files (drag & drop or browse).
-2. **Validate** — `.json` extension, valid JSON parse, size check (10 MB limit).
-3. **Analyze** — both file contents are sent to Langflow as `file1` / `file2`
-   via the workflow's Prompt Template tweaks.
-4. **Normalize** — the agent's natural-language report (FLAKY_TESTS,
-   CONSISTENT_FAILURES, RERUN_RECOMMENDATION, SUMMARY) is parsed into a typed
-   result; unparsable responses fall back to the raw AI Analysis panel.
-5. **Render** — summary cards, suite health, tables, recommendations, and
-   inspectable raw AI response + build JSON.
+1. Upload two Playwright `result.json` files.
+2. Validate extension, JSON syntax, and size.
+3. Upload each build file to Langflow `/api/v2/files/?flow_id=...`.
+4. Run `/api/v2/workflows` with `tweaks` that point the two Read File nodes at the
+   uploaded files.
+5. Normalize `output.text` (or `outputs[*].content`) into a typed result.
+6. Render the dashboard, or fall back to the raw AI Analysis panel when the report
+   cannot be parsed into structured sections.
 
 ## Prerequisites
 
 - Node.js 20+ (built against Node 24)
 - npm 10+
-- A running Langflow instance with the **FlakyTest_AI_Agent** flow imported
-  (flow ID `6bf6a234-da40-4dd7-8afd-8750d705e8ce`)
+- Langflow instance reachable from the dev machine
+- The Flaky Test Analyzer flow imported in Langflow
 
 ## Installation
 
@@ -57,87 +79,157 @@ Data flow:
 npm install
 ```
 
+Copy `.env.example` to `.env.local` and set the values for your Langflow instance:
+
+```bash
+cp .env.example .env.local
+```
+
 ## Environment variables
 
-Copy `.env.example` to `.env.local` and adjust:
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `VITE_LANGFLOW_API_URL` | Yes | `http://localhost:7860` | Langflow server origin |
+| `VITE_LANGFLOW_FLOW_ID` | No | `96d1435f-1a02-40f1-9163-c10e204b1e97` | Workflow id to run |
+| `VITE_LANGFLOW_BUILD1_NODE_ID` | No | `File-JuVOQ` | Read File node id for Build 1 |
+| `VITE_LANGFLOW_BUILD2_NODE_ID` | No | `File-4pDXa` | Read File node id for Build 2 |
+| `VITE_LANGFLOW_API_KEY` | No | — | Browser-safe key, dev/local only |
+| `VITE_LANGFLOW_PROXY_URL` | No | — | Secure proxy base URL that forwards to Langflow |
+| `VITE_LANGFLOW_TIMEOUT_MS` | No | `120000` | Analysis timeout in milliseconds |
 
-| Variable | Required | Description |
-| --- | --- | --- |
-| `VITE_LANGFLOW_API_URL` | Yes | Langflow server origin, e.g. `http://localhost:7860` |
-| `VITE_LANGFLOW_FLOW_ID` | No | Defaults to the exported flow ID |
-| `VITE_LANGFLOW_API_KEY` | No | Browser-safe API key (see security note below) |
-| `VITE_LANGFLOW_PROXY_URL` | No | Secure proxy base URL that forwards to Langflow |
-| `VITE_LANGFLOW_TIMEOUT_MS` | No | Analysis timeout, default `120000` |
-
-**Security:** never put a real production secret in `VITE_LANGFLOW_API_KEY`.
-Use the proxy option for production, or configure Langflow CORS properly.
+`.env.local` is gitignored. Do not commit real credentials.
 
 ## Running the app
 
 ```bash
-npm run dev        # http://localhost:5175
-npm run build      # production build to dist/
-npm run typecheck  # tsc
-npm run test       # vitest
-npm run lint       # eslint
+npm run dev        # http://localhost:5177
+npm run build      # type-check and build to dist/
+npm run preview    # serve the production build
+npm run typecheck  # TypeScript checks
+npm run test       # Vitest
+npm run lint       # ESLint
 ```
 
-The dev server runs on **port 5175** (`strictPort`). The other projects in this
-repo use distinct ports so they can run side by side:
+The Vite dev server uses port **5177** with `strictPort: true` so it can run beside the
+other projects in this workspace:
 
 | Project | Dev port |
 | --- | --- |
 | AI-Exception-Explainer | 5173 |
 | Bug-Triage-Agent | 5174 |
-| Flaky-Test-Analyser-Agent | 5175 |
+| Flaky-Test-Analyser-Agent | 5177 |
 
-## How to configure Langflow
+## Langflow setup
 
-1. Open Langflow and confirm the **FlakyTest_AI_Agent** flow is present
-   (flow ID `6bf6a234-da40-4dd7-8afd-8750d705e8ce`).
-2. Set `VITE_LANGFLOW_API_URL` to the Langflow origin (or use the proxy).
-3. If Langflow requires a browser-safe key, set `VITE_LANGFLOW_API_KEY`.
-4. Confirm the workflow's Agent node has a configured model provider and that
-   the prompt template variables `{file1}` / `{file2}` are intact.
+1. Confirm the workflow exists in Langflow and note its flow id.
+2. Verify the workflow shape:
+   - two **Read File** nodes connected to a **Prompt Template** with `{file1}` / `{file2}`
+   - Prompt Template -> Agent -> Chat Output
+3. Open the flow JSON in Langflow and check the two Read File node ids. Set
+   `VITE_LANGFLOW_BUILD1_NODE_ID` and `VITE_LANGFLOW_BUILD2_NODE_ID` if they differ
+   from the defaults.
+4. Set `VITE_LANGFLOW_API_URL` to the Langflow origin.
+5. If Langflow requires an API key, set `VITE_LANGFLOW_API_KEY` for local development.
+   For production, use `VITE_LANGFLOW_PROXY_URL` instead.
+
+The latest exported workflow is stored at
+[docs/langflow/FlakyTest_AI_Agent.json](docs/langflow/FlakyTest_AI_Agent.json).
 
 ## How the API call works
 
-`src/services/langflow/index.ts` implements `analyzeFlakyTests(build1Content, build2Content)`.
+The client lives in `src/services/langflow/client.ts`. It uses Langflow's v2 API.
 
-The request:
+### 1. Upload each build result
 
 ```
-POST {VITE_LANGFLOW_API_URL}/api/v1/run/{FLOW_ID}?stream=false
+POST {base}/api/v2/files/?flow_id={flowId}
+Content-Type: multipart/form-data
+x-api-key: $LANGFLOW_API_KEY
+
+file: build1-<stamp>-result.json
 ```
 
-Payload:
+The response contains the uploaded file path:
 
 ```json
 {
-  "output_type": "chat",
-  "input_type": "text",
+  "id": "2551cf51-4a01-4cc8-883e-73700bd0f63a",
+  "name": "build1-...",
+  "path": "user-.../build1-....json",
+  "size": 14432
+}
+```
+
+Files are renamed with `build1-` / `build2-` prefixes so two `result.json` uploads do
+not collide.
+
+### 2. Run the workflow
+
+```
+POST {base}/api/v2/workflows
+Content-Type: application/json
+x-api-key: $LANGFLOW_API_KEY
+
+{
+  "flow_id": "96d1435f-1a02-40f1-9163-c10e204b1e97",
   "input_value": "Analyze flakiness across these two Playwright builds.",
-  "session_id": "<unique>",
   "tweaks": {
-    "Prompt Template-1C6TD": {
-      "file1": "<full Build 1 result.json content>",
-      "file2": "<full Build 2 result.json content>"
-    }
+    "File-JuVOQ": { "path": ["<uploaded build1 path>"] },
+    "File-4pDXa": { "path": ["<uploaded build2 path>"] }
   }
 }
 ```
 
-The `file1` / `file2` fields carry the **complete** Playwright result JSON so the
-Prompt Template can feed both into the agent. No truncation, no double-stringify.
+Reference curl for the bare workflow:
 
-Optional `x-api-key` header is added when `VITE_LANGFLOW_API_KEY` is set.
+```bash
+curl -X POST "http://localhost:7860/api/v2/workflows" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: $LANGFLOW_API_KEY" \
+  -d '{
+    "flow_id": "96d1435f-1a02-40f1-9163-c10e204b1e97",
+    "input_value": "hello world!"
+  }'
+```
 
-Errors (HTTP 400/401/403/404/408/429/5xx, timeout, network failure, malformed
-response) are mapped to user-safe `LangflowError` messages.
+Without files the Read File nodes fail with `No files to process`, so the app always
+uploads files first and passes their paths through `tweaks`.
+
+See [docs/langflow-api.md](docs/langflow-api.md) for the complete request/response
+contract, including `mode: stream` and `mode: background` notes.
 
 ## Expected Langflow response
 
-The agent returns a natural-language report with these sections:
+The v2 workflow response returns one JSON object. The agent's text answer is exposed at
+`output.text`:
+
+```json
+{
+  "flow_id": "96d1435f-1a02-40f1-9163-c10e204b1e97",
+  "session_id": "<session id>",
+  "status": "completed",
+  "output": {
+    "reason": "single",
+    "text": "## FLAKY_TESTS ...",
+    "source": "ChatOutput-ZWDrm"
+  },
+  "outputs": {
+    "ChatOutput-ZWDrm": {
+      "type": "message",
+      "display_name": "Chat Output",
+      "content": "## FLAKY_TESTS ..."
+    }
+  },
+  "errors": [],
+  "has_errors": false
+}
+```
+
+When `output.text` is null, the app reads the first non-empty `outputs[*].content`.
+A failed run still returns HTTP 200 with `status: "failed"` and a populated `errors`
+array; the client treats this as an error and shows a user-safe message.
+
+The agent's text report follows these logical sections:
 
 ```
 FLAKY_TESTS
@@ -146,58 +238,67 @@ RERUN_RECOMMENDATION
 SUMMARY
 ```
 
-In practice the deployed flow emits numbered markdown headings (observed live):
+The parser tolerates markdown headings, numbered headings, tables, bullet lists, and
+plain `Name - cause` lines. If structured extraction fails, the raw response remains
+visible in the **AI Analysis** panel.
 
-```
-## Test Reliability Comparison Report
+## Security
 
-### 1. FLAKY_TESTS
-| Test | Hypothesis |
-|---|---|
-| `redirects to dashboard after successful login` (auth.spec.ts:60) | Timing: ... |
+- Never commit `.env.local`, the API key, or other credentials.
+- `VITE_*` variables are embedded in the browser bundle at build time.
+- Use `VITE_LANGFLOW_API_KEY` only for a local, dev-only Langflow instance.
+- For production, deploy a reverse proxy that injects `x-api-key` server-side and set
+  `VITE_LANGFLOW_PROXY_URL`. The proxy must support:
+  - `POST /api/v2/files/?flow_id=...`
+  - `POST /api/v2/workflows`
+  - optional `GET /api/v2/files/`
+- Error messages shown to users never include stack traces or raw secrets.
 
-### 2. CONSISTENT_FAILURES (real bugs, failed in BOTH builds)
-| Test | Root Cause |
-|---|---|
-| `renders revenue chart with correct totals` (dashboard.spec.ts:186) | ... |
+## Testing
 
-### 3. RERUN_RECOMMENDATION
-- **Rerun (flaky — quarantine, no code fix):**
-  - `redirects to dashboard after successful login`
-- **Send to engineering (reproducible bugs — fix required):**
-  - `renders revenue chart with correct totals` — ...
-
-### 4. SUMMARY
-Build 1: 50 tests, 47 passed, 3 failed. Build 2: 50 tests, 48 passed, 2 failed. ...
+```bash
+npm run test
 ```
 
-The response is located at the Chat Output's `outputs[].outputs.message.message.text`
-(or the legacy `outputs[].results.message.data.text` path) and parsed by
-`src/utils/analysisParser.ts`. The parser tolerates markdown tables, bullet
-lists, and plain "Name — cause" lines. If structured extraction fails, the app
-shows the raw response in the **AI Analysis** panel instead of crashing.
+Tests cover JSON file validation, markdown report parsing (tables, bullets, numbered
+headings), structured JSON responses, v2 response normalization, failed-run handling,
+and malformed responses.
 
-## Troubleshooting CORS errors
+## Troubleshooting CORS
 
-The dev server runs on `http://localhost:5175`; Langflow on
-`http://localhost:7860` by default. Browsers block cross-origin requests unless
-CORS is configured. Options:
+The frontend runs on `http://localhost:5177`; Langflow defaults to
+`http://localhost:7860`.
 
-1. **Configure Langflow CORS** to allow the frontend origin.
-2. **Use a dev proxy** — add to `vite.config.ts`:
+Options:
+
+1. Configure Langflow CORS to allow the frontend origin.
+2. Use a Vite dev proxy. Add to `vite.config.ts`:
+
    ```ts
-   server: { proxy: { '/langflow': { target: 'http://localhost:7860', changeOrigin: true } } }
+   server: {
+     port: 5177,
+     strictPort: true,
+     proxy: {
+       '/langflow': {
+         target: 'http://localhost:7860',
+         changeOrigin: true,
+         rewrite: (path) => path.replace(/^\/langflow/, ''),
+       },
+     },
+   }
    ```
-   and set `VITE_LANGFLOW_API_URL=/langflow`.
-3. **Use a secure reverse proxy** (recommended for production) that forwards to
-   Langflow and injects the API key server-side; set `VITE_LANGFLOW_PROXY_URL`.
 
-Never disable browser security to work around CORS.
+   Then set `VITE_LANGFLOW_API_URL=/langflow`.
+3. Use a reverse proxy in front of Langflow (recommended for production) and set
+   `VITE_LANGFLOW_PROXY_URL`.
+
+Do not disable browser security controls to work around CORS.
 
 ## Production deployment notes
 
-- Build with `npm run build` and serve `dist/` from any static host.
-- Route `/api/v1/run/*` to Langflow through a reverse proxy that holds the API
-  key server-side, or configure Langflow CORS for the deployed origin.
-- Environment variables are inlined at build time by Vite; keep `.env.local`
-  out of version control (see `.gitignore`).
+- Build with `npm run build` and serve `dist/` from a static host.
+- Route Langflow requests through a reverse proxy that holds the API key server-side.
+- Forward both `/api/v2/files/*` and `/api/v2/workflows` through the proxy.
+- Ensure the proxy timeout is at least as long as `VITE_LANGFLOW_TIMEOUT_MS`.
+- Confirm the deployed origin is allowed by Langflow CORS or serve both behind the same
+  origin.

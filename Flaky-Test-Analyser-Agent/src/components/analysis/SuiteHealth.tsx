@@ -9,6 +9,9 @@ interface SuiteHealthProps {
 function deriveHealth(result: AnalysisResult): { label: string; tone: 'success' | 'warning' | 'error' | 'neutral' } {
   if (result.summary.health) {
     const health = result.summary.health.toLowerCase();
+    if (health.includes('indeterminate') || health.includes('not assessed')) {
+      return { label: 'Indeterminate', tone: 'neutral' };
+    }
     if (health.includes('healthy')) {
       return { label: 'Healthy', tone: 'success' };
     }

@@ -26,9 +26,9 @@ pnpm-debug.log*
 *.db
 *.db-journal
 
-# Storage
-storage/
-!storage/.gitkeep
+# Storage (runtime uploads/generated PDFs only)
+/storage/
+!/storage/.gitkeep
 tmp/
 
 # Testing
